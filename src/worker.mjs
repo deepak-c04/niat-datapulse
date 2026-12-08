@@ -177,6 +177,15 @@ function quotaError(error) {
   return Number(error?.status || error?.statusCode) === 429 || /daily free allocation|too many requests/i.test(message);
 }
 
+const SAFE_AI_DIAGNOSTICS = new Set([
+  "gateway_auth", "gateway_credits", "provider_access_denied", "model_unavailable",
+  "gateway_timeout", "gateway_conflict", "gateway_rate_limit", "gateway_request_rejected", "provider_unavailable"
+]);
+
+function safeAIDiagnostic(error) {
+  return SAFE_AI_DIAGNOSTICS.has(error?.diagnosticCode) ? error.diagnosticCode : null;
+}
+
 function validatePlannerOutput(raw, columns) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw) || Object.keys(raw).some(key => !["kind", "sql", "reason"].includes(key))) throw new Error("The AI response is outside the query schema.");
   if (!["query", "clarify", "unsupported"].includes(raw.kind) || typeof raw.sql !== "string" || (raw.reason !== undefined && typeof raw.reason !== "string")) throw new Error("The AI response is outside the query schema.");
@@ -221,8 +230,13 @@ async function makePlan(request, env) {
         response_format: PLAN_RESPONSE_FORMAT
       });
     } catch (error) {
-      if (attempt === 1 && !quotaError(error)) { attemptErrors.push("Attempt 1: transient AI service error; retried once."); continue; }
-      return json({ error: quotaError(error) ? "The free daily AI allowance is used up. Try again after the UTC reset." : "The AI SQL planner is temporarily unavailable. Retry the question in a moment." }, quotaError(error) ? 429 : 503);
+      const diagnosticCode = safeAIDiagnostic(error);
+      const limited = quotaError(error) && !diagnosticCode;
+      if (attempt === 1 && !limited && !diagnosticCode) { attemptErrors.push("Attempt 1: transient AI service error; retried once."); continue; }
+      return json({
+        error: limited ? "The free daily AI allowance is used up. Try again after the UTC reset." : "The AI SQL planner is temporarily unavailable.",
+        ...(diagnosticCode ? { diagnosticCode, attempts: attempt } : {})
+      }, limited ? 429 : 503);
     }
     attemptOutputs.push(summarizePlannerOutput(output, attempt));
     try {
@@ -305,11 +319,15 @@ async function makeExplanation(request, env) {
     let output;
     try { output = await env.AI.run(MODEL, { messages: explanationMessages(question, summary, columns, attempt === 2), max_tokens: 100, temperature: 0 }); }
     catch (error) {
-      const limited = quotaError(error);
+      const diagnosticCode = safeAIDiagnostic(error);
+      const limited = quotaError(error) && !diagnosticCode;
       attemptOutputs.push({ attempt, status: "service_error", content: "[redacted]" });
-      attemptErrors.push({ attempt, reason: limited ? "free_quota" : "service_error" });
-      if (attempt === 1 && !limited) continue;
-      return json({ error: limited ? "The free daily AI allowance is used up. Try again after the UTC reset." : "The AI explanation service is temporarily unavailable.", attempts: attempt, attemptOutputs, attemptErrors }, limited ? 429 : 503);
+      attemptErrors.push({ attempt, reason: diagnosticCode || (limited ? "free_quota" : "service_error") });
+      if (attempt === 1 && !limited && !diagnosticCode) continue;
+      return json({
+        error: limited ? "The free daily AI allowance is used up. Try again after the UTC reset." : "The AI explanation service is temporarily unavailable.",
+        ...(diagnosticCode ? { diagnosticCode } : {}), attempts: attempt, attemptOutputs, attemptErrors
+      }, limited ? 429 : 503);
     }
     const text = extractText(output).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().replace(/^"|"$/g, "");
     const vague = /\b(large amount|significant|substantial|considerable|somewhat|a lot|many|few)\b/i.test(text);

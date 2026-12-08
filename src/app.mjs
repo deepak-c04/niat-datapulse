@@ -437,7 +437,9 @@ $("questionForm").addEventListener("submit", async event => {
     const body = await response.json().catch(() => ({}));
     if (!response.ok) {
       if (body.attemptErrors) addTrace("AI SQL planner · validation retries", "Rejected output was not executed. Model text and SQL details are redacted.", JSON.stringify({ attempts: body.attempts, outputs: body.attemptOutputs, rejected: body.attemptErrors }, null, 2), true);
-      throw new Error(body.error || "The AI planner could not complete this request.");
+      const failure = new Error(body.error || "The AI planner could not complete this request.");
+      if (typeof body.diagnosticCode === "string" && /^[a-z_]{3,40}$/.test(body.diagnosticCode)) failure.diagnosticCode = body.diagnosticCode;
+      throw failure;
     }
     if (!body.preflight) {
       aiProvider = typeof body.provider === "string" ? body.provider : "Cloudflare Workers AI";
@@ -503,8 +505,9 @@ $("questionForm").addEventListener("submit", async event => {
     if (!$("questionStatus").classList.contains("error")) setStatus("questionStatus", "SQL validated · planner " + Number(body.attempts || 1) + " attempt(s) · explanation " + (explainAttempts || "fallback") + " · read-only.", false);
   } catch (error) {
     const message = error.message || "The safe query could not complete. Check the error and retry.";
-    addTrace("Query error · safe stop", "Query details and error text are redacted. The validator and execution state show how far the request progressed.", JSON.stringify({ stage: duckDbStarted ? "duckdb" : browserValidated ? "validated" : "planner_or_validation", browserValidated, duckDbStarted, resultProduced: Boolean(result), duckDbOutputShape: error.duckDbOutputShape || null, details: "[redacted]" }), true);
-    setStatus("questionStatus", message + " You can retry the same question.", true);
+    const diagnosticCode = typeof error.diagnosticCode === "string" && /^[a-z_]{3,40}$/.test(error.diagnosticCode) ? error.diagnosticCode : null;
+    addTrace("Query error · safe stop", "Query details and provider response text are redacted. The validator and execution state show how far the request progressed.", JSON.stringify({ stage: duckDbStarted ? "duckdb" : browserValidated ? "validated" : "planner_or_validation", browserValidated, duckDbStarted, resultProduced: Boolean(result), ...(diagnosticCode ? { diagnosticCode, modelRetries: 0 } : {}), duckDbOutputShape: error.duckDbOutputShape || null, details: "[redacted]" }), true);
+    setStatus("questionStatus", diagnosticCode ? `${message} Diagnostic code: ${diagnosticCode}. No SQL was run; share the code with the app owner.` : message + " You can retry the same question.", true);
     if (savedPlan.kind !== "query") await saveSession(null, null, "error");
     else if (!result) await saveSession(savedPlan, null, "error");
   } finally {

@@ -70,12 +70,14 @@ export async function handleVercelRequest(request, {
   }
   if (path === "/api/health") {
     if (request.method !== "GET") return json({ error: "Method not allowed." }, 405);
+    const oidcTokenPresent = Boolean(request.headers.get("x-vercel-oidc-token"));
     return json({
       ok: true,
       provider: "Vercel AI Gateway · NVIDIA Free · OIDC",
       model: "nvidia/nemotron-3.5-lightning-free",
-      configurationPresent: Boolean(runtime.DATABASE_URL && runtime.VERCEL === "1" && !runtime.AI_GATEWAY_API_KEY),
+      configurationPresent: Boolean(runtime.DATABASE_URL && runtime.VERCEL === "1" && !runtime.AI_GATEWAY_API_KEY && oidcTokenPresent),
       databaseUrlPresent: Boolean(runtime.DATABASE_URL),
+      oidcTokenPresent,
       historyStore: "Neon Postgres",
       mode: "synthetic-demo-only"
     });

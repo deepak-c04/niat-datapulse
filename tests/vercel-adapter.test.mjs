@@ -84,10 +84,54 @@ test("Vercel AI adapter fails closed on mismatched plans and unavailable NVIDIA 
   const unavailable = createVercelAI({ generateTextImpl: async () => { calls += 1; throw new Error("provider detail is not exposed"); } });
   await assert.rejects(unavailable.run("ignored", { messages, max_tokens: 260, response_format: PLAN_RESPONSE_FORMAT }), error => {
     assert.equal(error.status, 503);
+    assert.equal(error.diagnosticCode, "provider_unavailable");
     assert.doesNotMatch(error.message, /provider detail/);
     return true;
   });
   assert.equal(calls, 1);
+});
+
+test("Vercel AI errors expose a bounded category and never provider message text", async () => {
+  const messages = plannerMessages("What is the average Revenue?", HOSTED_DEMO_SCHEMA);
+  const cases = [
+    [401, "gateway_auth"], [402, "gateway_credits"], [403, "provider_access_denied"],
+    [404, "model_unavailable"], [408, "gateway_timeout"], [409, "gateway_conflict"],
+    [429, "gateway_rate_limit"], [422, "gateway_request_rejected"], [503, "provider_unavailable"]
+  ];
+  for (const [statusCode, expectedCode] of cases) {
+    const adapter = createVercelAI({ generateTextImpl: async () => {
+      const error = new Error(`private-provider-body Bearer secret-token; question: What is the average Revenue?`);
+      error.statusCode = statusCode;
+      throw error;
+    } });
+    await assert.rejects(adapter.run("ignored", {
+      messages, max_tokens: 260, response_format: PLAN_RESPONSE_FORMAT
+    }), error => {
+      assert.equal(error.diagnosticCode, expectedCode);
+      assert.equal(error.status, expectedCode === "gateway_rate_limit" ? 429 : 503);
+      assert.doesNotMatch(error.message, /private-provider-body|secret-token|average Revenue/);
+      return true;
+    });
+  }
+});
+
+test("hosted planner returns only a safe provider code and does not repeat provider failures", async () => {
+  let aiCalls = 0;
+  const unsafeError = new Error("provider body with Bearer secret-token and What is the average Revenue?");
+  unsafeError.status = 503;
+  unsafeError.diagnosticCode = "gateway_auth";
+  const response = await worker.fetch(request("/api/plan", plannerBody()), {
+    AI: { run: async () => { aiCalls += 1; throw unsafeError; } },
+    AI_PROVIDER_LABEL: "Vercel AI Gateway · NVIDIA Free · OIDC",
+    AI_MODEL_LABEL: "nvidia/nemotron-3.5-lightning-free"
+  });
+  const text = await response.text();
+  const body = JSON.parse(text);
+  assert.equal(response.status, 503);
+  assert.equal(body.diagnosticCode, "gateway_auth");
+  assert.equal(body.attempts, 1);
+  assert.equal(aiCalls, 1);
+  assert.doesNotMatch(text, /provider body|secret-token|average Revenue/);
 });
 
 test("Vercel AI adapter rejects oversized prompts before budget or model calls", async () => {
@@ -282,4 +326,20 @@ test("Vercel function entrypoints map to separate routes without requiring local
   assert.equal(health.status, 200);
   assert.equal(body.configurationPresent, false);
   assert.equal(body.databaseUrlPresent, false);
+  assert.equal(body.oidcTokenPresent, false);
+
+  const token = "never-return-this-oidc-token";
+  const withToken = await healthFunction.fetch(new Request("https://datapulse.test/api/health", {
+    headers: { "x-vercel-oidc-token": token }
+  }));
+  const tokenHealth = await withToken.text();
+  assert.equal(JSON.parse(tokenHealth).oidcTokenPresent, true);
+  assert.equal(tokenHealth.includes(token), false);
+
+  const hostedHealth = await handleVercelRequest(new Request("https://datapulse.test/api/health", {
+    headers: { "x-vercel-oidc-token": token }
+  }), { runtime: { VERCEL: "1", DATABASE_URL: "postgresql://never-read" } });
+  const hostedText = await hostedHealth.text();
+  assert.equal(JSON.parse(hostedText).configurationPresent, true);
+  assert.equal(hostedText.includes(token), false);
 });

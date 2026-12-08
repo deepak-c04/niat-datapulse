@@ -18,10 +18,31 @@ const PLAN_SCHEMA = jsonSchema({
   required: ["kind", "sql"]
 });
 
-function safeError(message, status = 503) {
+function safeError(message, status = 503, diagnosticCode) {
   const error = new Error(message);
   error.status = status;
+  if (diagnosticCode) error.diagnosticCode = diagnosticCode;
   return error;
+}
+
+function providerFailure(error) {
+  let current = error;
+  const visited = new Set();
+  for (let depth = 0; current && depth < 3 && !visited.has(current); depth += 1) {
+    visited.add(current);
+    const status = Number(current.statusCode ?? current.status);
+    if (current.name === "GatewayAuthenticationError" || current.type === "authentication_error" || status === 401) return { code: "gateway_auth", status: 503 };
+    if (status === 402) return { code: "gateway_credits", status: 503 };
+    if (status === 403) return { code: "provider_access_denied", status: 503 };
+    if (status === 404) return { code: "model_unavailable", status: 503 };
+    if (status === 408 || status === 504) return { code: "gateway_timeout", status: 503 };
+    if (status === 409) return { code: "gateway_conflict", status: 503 };
+    if (status === 429) return { code: "gateway_rate_limit", status: 429 };
+    if (status === 400 || status === 422) return { code: "gateway_request_rejected", status: 503 };
+    if (status >= 500 && status <= 599) return { code: "provider_unavailable", status: 503 };
+    current = current.cause;
+  }
+  return { code: "provider_unavailable", status: 503 };
 }
 
 function boundedMessages(messages) {
@@ -55,8 +76,9 @@ export function createVercelAI({ generateTextImpl = generateText, consumeBudget 
           abortSignal: AbortSignal.timeout(25_000),
           providerOptions: { gateway: { only: [VERCEL_PROVIDER] } }
         });
-      } catch {
-        throw safeError("The pinned NVIDIA free model route is unavailable; no provider fallback is allowed.", 503);
+      } catch (error) {
+        const failure = providerFailure(error);
+        throw safeError("The pinned NVIDIA free model route is unavailable; no provider fallback is allowed.", failure.status, failure.code);
       }
 
       if (isPlan) {
