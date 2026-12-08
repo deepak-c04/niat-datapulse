@@ -71,6 +71,7 @@ test("Vercel AI adapter pins the free NVIDIA model/provider and bounds structure
   assert.equal(call.maxRetries, 0);
   assert.equal(call.maxOutputTokens, 260);
   assert.equal(call.temperature, 0);
+  assert.equal(call.reasoning, "none");
   assert.ok(call.abortSignal instanceof AbortSignal);
   assert.deepEqual(budgetCalls, ["ai"]);
   assert.equal(JSON.stringify(call.messages).includes("csv-cell-sentinel"), false);

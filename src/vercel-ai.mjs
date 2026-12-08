@@ -71,6 +71,7 @@ export function createVercelAI({ generateTextImpl = generateText, consumeBudget 
           messages: input.messages,
           ...(isPlan ? { output: Output.object({ name: "safe_sql_query", schema: PLAN_SCHEMA }) } : { output: Output.text() }),
           temperature: 0,
+          reasoning: "none",
           maxOutputTokens: Math.max(32, Math.min(Number.isInteger(input.max_tokens) ? input.max_tokens : 120, 300)),
           maxRetries: 0,
           abortSignal: AbortSignal.timeout(25_000),
