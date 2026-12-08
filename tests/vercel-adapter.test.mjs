@@ -267,7 +267,7 @@ test("Vercel static build has a hosted-only notice and complete same-origin Duck
   assert.match(html, /data-ai-mode="hosted-demo"/);
   assert.match(html, /NVIDIA trial logs prompts and responses/);
   assert.match(html, /synthetic sales sample/);
-  for (const path of ["app.js", "analysis.mjs", "history.mjs", "sql.mjs", "receipt.js", "receipt.mjs", "duckdb.bundle.js", "duckdb.wasm", "duckdb-browser.worker.js", "THIRD_PARTY_NOTICES.md"]) {
+  for (const path of ["app.js", "analysis.js", "analysis.mjs", "history.js", "history.mjs", "sql.js", "sql.mjs", "receipt.js", "receipt.mjs", "duckdb.bundle.js", "duckdb.wasm", "duckdb-browser.worker.js", "THIRD_PARTY_NOTICES.md"]) {
     const contents = await readFile(new URL(`../dist/vercel/${path}`, import.meta.url));
     assert.ok(contents.byteLength > 0, `${path} should be packaged`);
   }

@@ -32,7 +32,7 @@ The planner and explanation each retry at most once. The planner rejects unsafe 
 - **Isolation and errors:** browser requests were limited to the loopback app and local Ollama; the capture logged zero blocked non-loopback hosts and zero page errors. No desktop, unrelated window, narration, or soundtrack appears.
 - **Closing verification page:** a temporary route in the recording copy displays the actual CLI verifier result after the downloaded receipt was replayed. That page and route are not app features or hosted services.
 - **Prior recordings:** [demo/datapulse-demo.mp4](demo/datapulse-demo.mp4) and [demo/datapulse-reproducibility-demo.mp4](demo/datapulse-reproducibility-demo.mp4) are preserved unchanged and are not the current submission video.
-- **Service status:** the demonstrated AI path is local Ollama plus browser DuckDB-WASM and local SQLite. The prior Cloudflare Worker was removed after its <code>standard</code> usage model raised a possible-cost concern and account billing remained uncertain. No hosted app URL is active.
+- **Service status:** the public production app is [https://datapulse-pied.vercel.app](https://datapulse-pied.vercel.app). Its page and synthetic sample profile load; Neon sanitized history write/read is verified. The hosted planner returned HTTP 503 for the one fixed synthetic question, so hosted inference is not claimed as working. The submitted video demonstrates the successful local Ollama + browser DuckDB-WASM + SQLite flow. The prior Cloudflare Worker was removed; its D1 database was left untouched.
 - **Timed walkthrough:** [demo/demo-script.md](demo/demo-script.md).
 
 ## Architecture
@@ -71,7 +71,7 @@ The local receipt replay above confirms the receipt file matches the same synthe
 
 ### 30-second pitch
 
-DataPulse lets people ask questions of CSVs without handing the calculation to a black box. It profiles the file locally, asks AI for one bounded read-only query, validates it twice, and runs it in browser DuckDB. The result comes with visible SQL, column evidence, and an exportable SHA-256 receipt that can be replayed offline. In the demo, an unsupported Profit field is rejected before AI, while a valid Revenue average is reproduced deterministically. Hosted deployment is inactive; the demonstrated AI path is real local Ollama.
+DataPulse lets people ask questions of CSVs without handing the calculation to a black box. It profiles the file locally, asks AI for one bounded read-only query, validates it twice, and runs it in browser DuckDB. The result comes with visible SQL, column evidence, and an exportable SHA-256 receipt that can be replayed offline. In the recorded demo, an unsupported Profit field is rejected before AI, while a valid Revenue average is reproduced deterministically by DuckDB. The production site is live, but its single synthetic AI smoke returned HTTP 503; the demonstrated AI path is real local Ollama.
 
 ### 3-minute demo path
 
@@ -85,13 +85,13 @@ DataPulse lets people ask questions of CSVs without handing the calculation to a
 
 1. **Semantic safety before inference:** a missing measure such as Profit stops before AI, SQL, or receipt creation and lists the exact schema names. The included-fixture regression and live browser trace both show this path.
 2. **Offline reproducibility:** the receipt binds the dataset fingerprint, schema/profile, query plan, column identity, engine release, and result. The local verifier reproduces the Revenue result and rejects a changed source file/header; automated tests cover determinism and altered data.
-3. **Visible, bounded tool chain:** the trace shows real local model metadata, server and browser validation, DuckDB execution, and sanitized history while keeping CSV rows local. The hosted adapter is separately restricted to a pinned provider and synthetic fixture; no hosted request has been made.
+3. **Visible, bounded tool chain:** the trace shows real local model metadata, server and browser validation, DuckDB execution, and sanitized history while keeping CSV rows local. The hosted adapter is separately restricted to a pinned provider and synthetic fixture. A live hosted planner request was attempted with only the canned sample question and returned 503; no hosted AI success is claimed.
 
 ### Two likely judge questions
 
 **Is this actually AI, or is the result canned?**
 
-The recorded Revenue plan and explanation came from local Ollama <code>qwen3.5:9b</code> with one attempt each. DuckDB, not the model, calculates the number. The hosted Vercel/Neon adapter is not deployed and has not received an AI request.
+The recorded Revenue plan and explanation came from local Ollama <code>qwen3.5:9b</code> with one attempt each. DuckDB, not the model, calculates the number. The Vercel site is deployed and its Neon history is live, but the hosted planner request returned 503; Vercel logs did not expose the provider-specific cause. The NVIDIA provider is hard-pinned with no fallback.
 
 **Does the receipt prove the source data is private or tamper-proof?**
 
@@ -99,11 +99,15 @@ No. The SHA-256 fingerprint verifies identity against the supplied file and the 
 
 ## Vercel / Neon implementation and deployment status
 
-The implementation adds Vercel Node Functions for <code>/api/plan</code>, <code>/api/explain</code>, <code>/api/history</code>, and <code>/api/health</code>, a Postgres-compatible history adapter, global quota buckets, an idempotent Neon migration, and build output at <code>dist/vercel</code>. It requires <code>DATABASE_URL</code>; AI authentication is expected from Vercel OIDC. It rejects a set <code>AI_GATEWAY_API_KEY</code>, rejects other providers, disables SDK retries, and enforces 60 API calls/minute + 1,000/day and 6 model calls/minute + 40/day globally in Neon.
+The public production app is [https://datapulse-pied.vercel.app](https://datapulse-pied.vercel.app). Vercel project settings use root <code>.</code>, Node.js 24.x, <code>npm run build</code>, and output <code>dist/vercel</code>. Standard Protection gates generated deployment URLs; the production alias is anonymous and public. Vercel project inspection reports Git Repository: Not connected, so this deployment was made with the Vercel CLI and a push will not automatically deploy.
+
+The implementation adds Vercel Node Functions for <code>/api/plan</code>, <code>/api/explain</code>, <code>/api/history</code>, and <code>/api/health</code>, a Postgres-compatible history adapter, global quota buckets, an idempotent Neon migration, and build output at <code>dist/vercel</code>. It requires <code>DATABASE_URL</code> as a hidden Production Secret; AI authentication uses Vercel OIDC. It rejects a set <code>AI_GATEWAY_API_KEY</code>, rejects other providers, disables SDK retries, and enforces 60 API calls/minute + 1,000/day and 6 model calls/minute + 40/day globally in Neon.
 
 Hosted use is demo-only. Its UI disables uploads and free-text questions, displays the NVIDIA prompt/output logging notice before input, and offers only the three canned questions on the included synthetic sales file. The backend independently rejects other schemas, questions, plans, and summaries before invoking AI. The current [NVIDIA model page](https://vercel.com/ai-gateway/models/nvidia/nemotron-3.5-lightning-free) lists the endpoint as Free but says NVIDIA logs prompt/output data for product improvement, bars sensitive input, and marks it for trial use rather than production/business-critical use. No arbitrary uploaded schema, question, or result is sent to hosted inference.
 
-No Vercel project or Neon database exists, no live migration has run, no AI Gateway request has been sent, and no hosted URL exists. The AI Gateway dashboard showed no team spend budget or usage and free credit was inactive at review; billing and account-wide spend settings were not changed. Tests use mock providers and databases, not live services.
+On 2026-12-08, the production alias and static browser assets returned HTTP 200 anonymously; the protected generated deployment URL returned HTTP 302. The health endpoint reported configuration present. The browser loaded the bundled sample as 12 rows × 5 columns with no page errors. Neon migration applied four idempotent statements; one sanitized synthetic aggregate record was written and read back with <code>rowsSent: 0</code>. The only live AI smoke used “What is the average Revenue?” and the fixed five-column sample schema; <code>/api/plan</code> returned HTTP 503 with “The AI SQL planner is temporarily unavailable.” The function log recorded HTTP 503 but no provider-specific error code. No more model retries were made, and no fallback route is enabled.
+
+The database is an unclaimed Neon Claimable project with a documented 72-hour expiry and limits of 100 MB storage and 1 GB transfer; its current expiry is <code>2026-12-11T14:13:51.520Z</code>. Claiming it rotates credentials. The hosted model is currently listed as Free, but NVIDIA logs prompts and outputs, prohibits personal/confidential/sensitive input, and marks the endpoint for trial use rather than production or business-critical systems. Only the synthetic question/schema was sent. No paid plan, top-up, payment method, account-wide budget, or spend policy was changed. Tests use mock providers and databases; they do not establish live model availability.
 
 ## Attribution and reuse
 
@@ -111,4 +115,4 @@ DataPulse’s original application code is MIT-licensed. DuckDB-WASM is pinned t
 
 ## Limitations
 
-The MVP accepts CSV only, bounded to 2 MB, 25,000 rows, 40 columns, a short read-only SQL grammar, 20 preview rows, and 15 grouped results. It does not support joins, CTEs, subqueries, <code>OR</code>, arbitrary functions, or writes. Type inference uses lexical patterns and can classify mixed columns as text. The explanation can be declined by grounding checks. The submitted demo is local; the Vercel/Neon adapter remains implementation-only pending an approved resource setup.
+The MVP accepts CSV only, bounded to 2 MB, 25,000 rows, 40 columns, a short read-only SQL grammar, 20 preview rows, and 15 grouped results. It does not support joins, CTEs, subqueries, <code>OR</code>, arbitrary functions, or writes. Type inference uses lexical patterns and can classify mixed columns as text. The explanation can be declined by grounding checks. The hosted UI accepts only the included synthetic sample and three canned questions; live hosted planning currently returns 503. The current Neon Claimable database expires on 2026-12-11 unless claimed by the user. The recording demonstrates the local AI path, not successful hosted inference.

@@ -53,6 +53,7 @@ await mkdir(vercelDist, { recursive: true });
 const hostedHtml = APP_HTML.replace('<body data-ai-mode="local">', '<body data-ai-mode="hosted-demo">');
 await writeFile(resolve(vercelDist, "index.html"), hostedHtml);
 for (const file of ["analysis.mjs", "history.mjs", "sql.mjs", "receipt.mjs"]) await copyFile(resolve(source, file), resolve(vercelDist, file));
+for (const file of ["analysis", "history", "sql"]) await copyFile(resolve(source, `${file}.mjs`), resolve(vercelDist, `${file}.js`));
 await copyFile(resolve(source, "receipt.mjs"), resolve(vercelDist, "receipt.js"));
 await writeFile(resolve(vercelDist, "app.js"), appSource);
 for (const entry of await readdir(assets, { withFileTypes: true })) {
