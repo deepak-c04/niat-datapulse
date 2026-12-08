@@ -3,18 +3,24 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "build": "node scripts/build.mjs",
     "test": "npm run build && node --test tests/*.test.mjs",
     "dev": "npm run build && npx wrangler@4.171.1 dev",
     "local-demo": "npm run build && node scripts/local-demo.mjs",
     "deploy": "npm run build && npx wrangler@4.171.1 deploy",
-    "migrate:remote": "npx wrangler@4.171.1 d1 migrations apply datapulse-history --remote"
+    "migrate:remote": "npx wrangler@4.171.1 d1 migrations apply datapulse-history --remote",
+    "migrate:neon": "node scripts/migrate-neon.mjs"
   },
   "devDependencies": {
     "esbuild": "0.28.2"
   },
   "dependencies": {
-    "@duckdb/duckdb-wasm": "1.11.0"
+    "@duckdb/duckdb-wasm": "1.11.0",
+    "@neondatabase/serverless": "1.2.2",
+    "ai": "7.1.1"
   }
 }

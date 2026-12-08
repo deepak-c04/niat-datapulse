@@ -4,14 +4,36 @@ import { runDuckDbQuery } from "/duckdb.bundle.js";
 import { getSessionId, createRunId } from "/history.js";
 
 const $ = id => document.getElementById(id);
+const HOSTED_DEMO_MODE = document.body.dataset.aiMode === "hosted-demo";
 let storage = null;
 try { storage = window.localStorage; } catch { /* Persistent session history may be unavailable. */ }
 const browserSession = getSessionId(storage);
-const state = { dataset: null, profile: null, fileName: "", sessionId: browserSession.id };
+const state = { dataset: null, profile: null, fileName: "", isSyntheticDemo: false, sessionId: browserSession.id };
 const trace = [];
 let historyStore = "persistent store";
 let aiProvider = "server-side AI";
 const demoCsv = "Region,Revenue,Orders,Month,Channel\nNorth,12600,84,2026-01,Retail\nSouth,9400,67,2026-01,Online\nWest,15100,93,2026-01,Retail\nEast,11200,71,2026-01,Online\nNorth,13900,91,2026-02,Online\nSouth,11800,76,2026-02,Retail\nWest,17200,103,2026-02,Online\nEast,10800,68,2026-02,Retail\nNorth,14500,96,2026-03,Retail\nSouth,13100,88,2026-03,Online\nWest,16300,99,2026-03,Retail\nEast,12400,82,2026-03,Online\n";
+const hostedDemoQuestions = ["How many rows are in this file?", "What is the average Revenue?", "Which Region has the highest Revenue?"];
+
+if (HOSTED_DEMO_MODE) {
+  $("hostedAIDisclosure").hidden = false;
+  $("dropzone").hidden = true;
+  $("fileInput").disabled = true;
+  $("question").readOnly = true;
+  $("question").placeholder = "Choose one of the synthetic demo questions below.";
+  $("askButton").disabled = true;
+  $("askButton").firstChild.textContent = "Run sample query ";
+  $("uploadTitle").textContent = "Synthetic sample only";
+  $("uploadTitle").parentElement.parentElement.querySelector(".subhead").textContent = "Load the bundled sample; CSV rows are analyzed locally in your browser.";
+  $("demoButton").textContent = "Load the included synthetic sample";
+  $("examples").replaceChildren();
+  hostedDemoQuestions.forEach(prompt => {
+    const chip = html("button", "chip", prompt);
+    chip.type = "button";
+    chip.addEventListener("click", () => { $("question").value = prompt; $("question").focus(); });
+    $("examples").append(chip);
+  });
+}
 
 function setStatus(id, message, error) {
   const node = $(id);
@@ -188,9 +210,7 @@ function renderProfile() {
   $("previewWrap").hidden = false;
   const numberColumn = p.columns.find(column => column.type === "number");
   const groupColumn = p.columns.find(column => column.type === "text" || column.type === "boolean");
-  const prompts = ["How many rows are in this file?"];
-  if (numberColumn) prompts.push("What is the average " + numberColumn.name + "?");
-  if (numberColumn && groupColumn) prompts.push("Which " + groupColumn.name + " has the highest " + numberColumn.name + "?");
+  const prompts = HOSTED_DEMO_MODE ? hostedDemoQuestions : ["How many rows are in this file?", ...(numberColumn ? ["What is the average " + numberColumn.name + "?"] : []), ...(numberColumn && groupColumn ? ["Which " + groupColumn.name + " has the highest " + numberColumn.name + "?"] : [])];
   $("examples").replaceChildren();
   prompts.forEach(prompt => {
     const chip = html("button", "chip", prompt);
@@ -200,9 +220,15 @@ function renderProfile() {
   });
 }
 
-function recordFile(text, name) {
+function recordFile(text, name, isSyntheticDemo = false) {
+  if (HOSTED_DEMO_MODE && !isSyntheticDemo) {
+    setStatus("uploadStatus", "Hosted AI accepts only the included synthetic sample. No file was read or sent.", true);
+    return;
+  }
   try {
     state.dataset = parseCsv(text);
+    state.isSyntheticDemo = isSyntheticDemo;
+    if (HOSTED_DEMO_MODE) $("askButton").disabled = !isSyntheticDemo;
     state.profile = profileCsv(state.dataset);
     state.fileName = name;
     $("fileName").textContent = name;
@@ -227,6 +253,7 @@ function recordFile(text, name) {
 
 async function readFile(file) {
   if (!file) return;
+  if (HOSTED_DEMO_MODE) { setStatus("uploadStatus", "Hosted AI accepts only the included synthetic sample. No file was read or sent.", true); return; }
   if (!file.name.toLowerCase().endsWith(".csv") && file.type !== "text/csv") { setStatus("uploadStatus", "Choose a .csv file.", true); return; }
   if (file.size > 2 * 1024 * 1024) { setStatus("uploadStatus", "This MVP supports CSV files up to 2 MB.", true); return; }
   try { recordFile(await file.text(), file.name); }
@@ -234,7 +261,7 @@ async function readFile(file) {
 }
 
 $("fileInput").addEventListener("change", event => readFile(event.target.files[0]));
-$("demoButton").addEventListener("click", () => recordFile(demoCsv, "sample-sales.csv"));
+$("demoButton").addEventListener("click", () => recordFile(demoCsv, "sample-sales.csv", true));
 $("dropzone").addEventListener("dragover", event => { event.preventDefault(); $("dropzone").classList.add("drag"); });
 $("dropzone").addEventListener("dragleave", () => $("dropzone").classList.remove("drag"));
 $("dropzone").addEventListener("drop", event => {
@@ -366,6 +393,10 @@ $("questionForm").addEventListener("submit", async event => {
   const question = $("question").value.trim();
   if (!state.dataset) { setStatus("questionStatus", "Add a CSV first, or use the sample dataset.", true); return; }
   if (!question) return;
+  if (HOSTED_DEMO_MODE && (!state.isSyntheticDemo || !hostedDemoQuestions.includes(question))) {
+    setStatus("questionStatus", "Hosted AI accepts only the included synthetic sample and its built-in questions. No AI request was made.", true);
+    return;
+  }
   $("askButton").disabled = true;
   $("askButton").textContent = "Building query…";
   setStatus("questionStatus", "Asking the configured server-side model for one safe SQL query…", false);

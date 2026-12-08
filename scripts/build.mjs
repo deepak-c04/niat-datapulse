@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile, copyFile, readdir } from "node:fs/promises";
+import { mkdir, readFile, writeFile, copyFile, readdir, cp } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { build } from "esbuild";
@@ -45,4 +45,18 @@ await build({
   outfile: resolve(assets, "duckdb.bundle.js")
 });
 await writeFile(resolve(assets, "_headers"), "/duckdb.wasm\n  Content-Type: application/wasm\n  Cache-Control: public, max-age=31536000, immutable\n");
-console.log("Built the Worker modules, DuckDB-WASM browser engine, and static assets in dist/.");
+
+const vercelDist = resolve(dist, "vercel");
+await mkdir(vercelDist, { recursive: true });
+const hostedHtml = APP_HTML.replace('<body data-ai-mode="local">', '<body data-ai-mode="hosted-demo">');
+await writeFile(resolve(vercelDist, "index.html"), hostedHtml);
+for (const file of ["analysis.mjs", "history.mjs", "sql.mjs"]) await copyFile(resolve(source, file), resolve(vercelDist, file));
+await writeFile(resolve(vercelDist, "app.js"), appSource);
+for (const entry of await readdir(assets, { withFileTypes: true })) {
+  if (entry.name === "_headers") continue;
+  const sourcePath = resolve(assets, entry.name);
+  const outputPath = resolve(vercelDist, entry.name);
+  if (entry.isDirectory()) await cp(sourcePath, outputPath, { recursive: true });
+  else await copyFile(sourcePath, outputPath);
+}
+console.log("Built the Worker modules, local demo assets, and isolated Vercel static output in dist/.");

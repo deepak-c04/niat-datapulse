@@ -15,3 +15,7 @@ The exact installed dependency is `@duckdb/duckdb-wasm@1.11.0`. `npm view @duckd
 DataPulse does not edit or vendor DuckDB-WASM source. The version-pinned npm dependency builds the browser bundle, worker, and WebAssembly asset. The corresponding source is available in the [upstream `v1.11.0` tag](https://github.com/duckdb/duckdb-wasm/tree/v1.11.0) and the [exact npm package archive](https://registry.npmjs.org/@duckdb/duckdb-wasm/-/duckdb-wasm-1.11.0.tgz). `package-lock.json` records the exact package version. The public repository includes the MPL-2.0 license text and this source-location notice.
 
 Runtime dependency manifests also include Apache Arrow 6.0.1 (Apache-2.0, with its NOTICE file), `web-worker` 1.5.0 (Apache-2.0), and `wasm-feature-detect` 1.10.1 (Apache-2.0). Their package-provided license/notice files are retained under `licenses/third-party/`. No build-only source files are copied into the application.
+
+## Vercel adapter packages
+
+Checked on 2026-12-08 with npm registry package metadata. `ai@7.1.1` reports Apache-2.0, and `@neondatabase/serverless@1.2.2` reports MIT. Both are pinned in the package manifest and lockfile, used as unmodified dependencies by the optional Node Functions, and neither package's source was copied or vendored. See [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).

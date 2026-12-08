@@ -13,11 +13,11 @@ Ambiguous requests can ask for clarification. Unsafe or unsupported output is re
 ## Agents, tools, and AI
 
 - **CSV File API and profiler:** reads, parses, type-checks, profiles, and previews the selected CSV on the device.
-- **Server-side SQL planner:** the Cloudflare production adapter uses Workers AI. The local demo uses real Ollama inference with the pinned `qwen3.5:9b` model at `http://127.0.0.1:11434/api/chat`. The local adapter fixes the endpoint and cannot be configured to send the question elsewhere.
+- **Server-side SQL planner:** the existing Cloudflare Workers AI route is inactive. A new Vercel Node Function adapter uses AI SDK with the exact `nvidia/nemotron-3.5-lightning-free` model and the hard `nvidia` provider allowlist, with no fallback model/provider and no stored Gateway key. The local demo uses real Ollama inference with the pinned `qwen3.5:9b` model at `http://127.0.0.1:11434/api/chat`; its endpoint is fixed to loopback.
 - **SQL safety gate:** checks one `SELECT` against a closed grammar and the uploaded schema; rebuilds the query with bound values. The original model SQL is never executed.
 - **DuckDB-WASM:** a separate deterministic tool runs the validated query over a temporary in-memory table in the browser.
 - **AI explanation:** receives the question, schema, and computed summary, not raw rows. Output is checked for invented numeric claims and retried once if rejected.
-- **Persistent history:** production uses D1; the verified local demo uses SQLite. The database stores bounded sanitized metadata only: query kind, IDs/types, status, row counts, and scalar aggregate metadata. It stores no CSV rows, previews, question text, raw SQL, or filter literals.
+- **Persistent history:** the inactive Cloudflare path uses D1; the Vercel implementation uses Neon Postgres; the verified local demo uses SQLite. The Vercel migration adds sanitized history and shared request-budget tables. All history stores bounded metadata only: query kind, IDs/types, status, row counts, and aggregate metadata. No store saves CSV rows, previews, question text, raw SQL, or filter literals.
 
 ## Trace and recovery
 
@@ -52,7 +52,15 @@ This is evidence for the loopback Ollama + local DuckDB-WASM + local SQLite path
 
 ### Automated checks
 
-`npm test` passed **27/27** tests. This includes SQL mutation, extra-statement, comment, unknown-table/column, and unsafe-function rejection; bound-literal injection tests; Arrow typed-array conversion; planner retry and redaction; explanation behavior; D1-style history persistence across requests and SQLite reopen; build and packaged WASM checks. `node --check` passed for the local demo, app, and Worker source; `git diff --check` passed.
+`npm test` passed **41/41** tests on branch `codex/vercel-neon-ai-gateway`. The command runs `npm run build` first, which creates the original local/Worker artifacts and an isolated `dist/vercel` output. The suite covers CSV profiling; mutation, injection, unknown schema and SQL rejection; Arrow typed-array conversion; bounded retries and redaction; SQLite reopen persistence; hosted sample/question allowlisting; pinned model/provider and no fallback; prompt/output caps; no-network missing-config behavior; shared minute/day quota; mock Neon parameterization, sanitized persistence, failure handling, and repeatable migration; the hosted static bundle; and Vercel function entrypoint routing. No test sends an AI request or reaches a real Neon database.
+
+## Vercel / Neon implementation and deployment status
+
+The new implementation adds Vercel Node Functions for `/api/plan`, `/api/explain`, `/api/history`, and `/api/health`, a Postgres-compatible history adapter, global quota buckets, an idempotent `migrations/0003_vercel_neon.sql`, and a build output at `dist/vercel`. The exact project settings and migration steps are in [`README.md`](README.md). The code requires `DATABASE_URL` for Neon; AI authentication is expected from Vercel OIDC. It rejects a set `AI_GATEWAY_API_KEY`, rejects other providers, disables SDK retries, and enforces 60 API calls/minute + 1,000/day and 6 model calls/minute + 40/day globally in Neon.
+
+The hosted app is demo-only. Its UI disables uploads and free-text questions, displays the NVIDIA prompt/output logging notice before input, and offers only the three canned questions on the included synthetic sales file. The backend independently rejects other schemas/questions/plans/summaries before invoking AI and accepts only deterministic result summaries for that fixture. The current official [model page](https://vercel.com/ai-gateway/models/nvidia/nemotron-3.5-lightning-free) lists the endpoint as Free but says NVIDIA logs all prompt/output data for product improvement, bars sensitive input, and marks it for trial use rather than production/business-critical use. The adapter therefore never sends arbitrary uploaded schemas, questions, or results to hosted inference. Full custom CSV analysis remains in the local Ollama demo.
+
+No Vercel project or Neon database has been created, no migration has been run against a live database, no AI Gateway request has been sent, and no hosted URL exists. The new adapter tests use injected mock clients and do not establish live deployment or live inference. The AI Gateway dashboard showed no team spend budget or usage, and free credit was inactive at review; account-wide settings, billing, and spend controls were not changed.
 
 The final demo MP4 is 1920×1200 H.264 at 30 fps with AAC audio. `ffprobe` reports an exact 240.000-second duration; a full `ffmpeg -v warning` decode exited 0 with no warnings. Inspected frames at 0:00, 2:00, and 3:59.5 show the DataPulse start page and the completed query with saved SQLite history, without desktop overlays.
 
@@ -74,4 +82,4 @@ DataPulse's original application code is MIT-licensed. The DuckDB-WASM dependenc
 
 ## Limitations
 
-The MVP accepts CSV only and is bounded to 2 MB, 25,000 rows, 40 columns, a short allowlisted SQL grammar, 20 preview rows, and 15 grouped results. It does not support joins, CTEs, subqueries, `OR`, arbitrary SQL functions, or writes. Type inference is based on sampled lexical patterns across the current file and can classify mixed columns as text. The explanation can be declined by the grounding checks. The submitted demo runs locally; hosting is blocked on verifying a genuinely no-cost Cloudflare usage configuration.
+The MVP accepts CSV only and is bounded to 2 MB, 25,000 rows, 40 columns, a short allowlisted SQL grammar, 20 preview rows, and 15 grouped results. It does not support joins, CTEs, subqueries, `OR`, arbitrary SQL functions, or writes. Type inference is based on sampled lexical patterns across the current file and can classify mixed columns as text. The explanation can be declined by the grounding checks. The submitted demo runs locally; the Vercel/Neon adapter is implementation-only and remains un-deployed pending resource review.

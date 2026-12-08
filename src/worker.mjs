@@ -353,7 +353,8 @@ async function historyRequest(request, env) {
     try {
       await env.DB.prepare("INSERT INTO analysis_history (session_id, run_id, created_at, record_json) VALUES (?, ?, ?, ?) ON CONFLICT(session_id, run_id) DO UPDATE SET created_at = excluded.created_at, record_json = excluded.record_json").bind(body.sessionId, record.id, record.at, JSON.stringify(record)).run();
       await env.DB.prepare("DELETE FROM analysis_history WHERE session_id = ? AND run_id NOT IN (SELECT run_id FROM analysis_history WHERE session_id = ? ORDER BY created_at DESC LIMIT 20)").bind(body.sessionId, body.sessionId).run();
-      await env.DB.prepare("DELETE FROM analysis_history WHERE created_at < datetime('now', '-30 days')").bind().run();
+      const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+      await env.DB.prepare("DELETE FROM analysis_history WHERE created_at < ?").bind(cutoff).run();
       return json({ ok: true, record, store: historyStore(env), rowsSent: 0 });
     } catch { return json({ error: "Persistent history could not be saved. The analysis result is still available." }, 503); }
   }

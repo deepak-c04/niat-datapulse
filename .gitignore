@@ -2,3 +2,8 @@ node_modules/
 dist/
 .wrangler/
 .dev.vars
+.vercel/
+.env
+.env.*
+!.env.example
+*.sqlite
