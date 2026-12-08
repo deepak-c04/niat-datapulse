@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { parseCsv, profileCsv } from "../src/analysis.mjs";
 import { validateSql, toDuckDbCsv, summarizeQueryResult } from "../src/sql.mjs";
 import { getSessionId, createRunId, SESSION_KEY } from "../src/history.mjs";
-import worker, { MODEL, PLAN_RESPONSE_FORMAT, plannerMessages } from "../dist/worker.mjs";
+import worker, { findUnknownMeasure, MODEL, PLAN_RESPONSE_FORMAT, plannerMessages } from "../dist/worker.mjs";
 import { createLocalAI, LOCAL_OLLAMA_MODEL, LOCAL_OLLAMA_URL } from "../scripts/local-demo.mjs";
 
 const schema = [
@@ -116,7 +116,7 @@ test("quoted filter values remain one literal and are escaped in the staged CSV"
   const sql = "SELECT c0 FROM uploaded_data WHERE c0 = 'A''; DROP TABLE x' LIMIT 20";
   const query = validateSql(sql, schema);
   assert.equal(query.filters[0].value, "A'; DROP TABLE x");
-  assert.equal(query.sql, "SELECT c0 FROM uploaded_data WHERE c0 = ? LIMIT 20");
+  assert.equal(query.sql, "SELECT c0 FROM uploaded_data WHERE c0 = ? ORDER BY c0 ASC LIMIT 20");
   assert.deepEqual(query.parameters, ["A'; DROP TABLE x"]);
   assert.equal(query.sql.includes("DROP TABLE"), false);
   const data = parseCsv('Label,Value\n"A, ""quoted"" label",1\n"line\nbreak",2\n');
@@ -126,7 +126,7 @@ test("quoted filter values remain one literal and are escaped in the staged CSV"
 
 test("canonical SQL binds embedded quotes and injection-shaped literal text", () => {
   const query = validateSql("SELECT c0 FROM uploaded_data WHERE c0 = 'Sam''s; DROP TABLE secret --' AND c1 > 1e2 LIMIT 20", schema);
-  assert.equal(query.sql, "SELECT c0 FROM uploaded_data WHERE c0 = ? AND c1 > ? LIMIT 20");
+  assert.equal(query.sql, "SELECT c0 FROM uploaded_data WHERE c0 = ? AND c1 > ? ORDER BY c0 ASC LIMIT 20");
   assert.deepEqual(query.parameters, ["Sam's; DROP TABLE secret --", 100]);
   assert.equal(query.sql.includes("DROP TABLE"), false);
   assert.throws(() => validateSql("SELECT c0 FROM uploaded_data WHERE c1 > 1e999 LIMIT 20", schema), /finite/);
@@ -226,6 +226,30 @@ test("planner accepts an omitted reason and returns only redacted output metadat
   assert.deepEqual(body.attemptOutputs, [{ attempt: 1, parsed: true, kind: "query", sqlPresent: true, reasonPresent: false, content: "[redacted]" }]);
 });
 
+test("missing measures require an exact normalized column and the included Profit fixture stops before AI", async () => {
+  assert.equal(findUnknownMeasure("What is the average Profit?", [{ id: "c0", name: "Net Profit", type: "number" }]), "Profit");
+  assert.equal(findUnknownMeasure("What is the average Profit?", [{ id: "c0", name: "Profit", type: "number" }]), null);
+  const fixture = parseCsv(await readFile(new URL("../demo/sample-sales.csv", import.meta.url), "utf8"));
+  const columns = fixture.columns.map(({ id, name, type }) => ({ id, name, type }));
+  let modelCalls = 0;
+  const response = await worker.fetch(request("/api/plan", { question: "What is the average Profit?", columns }), {
+    AI: { run: async () => { modelCalls += 1; return { response: JSON.stringify({ kind: "query", sql: "SELECT AVG(c1) AS value, COUNT(*) AS row_count FROM uploaded_data" }) }; } }
+  });
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.preflight, "unknown_measure");
+  assert.equal(body.provider, "Schema preflight");
+  assert.equal(body.model, null);
+  assert.equal(body.attempts, 0);
+  assert.deepEqual(body.attemptOutputs, []);
+  assert.deepEqual(body.availableColumns, ["Region", "Revenue", "Orders", "Month", "Channel"]);
+  assert.equal(body.plan.kind, "unsupported");
+  assert.equal(body.plan.sql, "");
+  assert.equal(Object.hasOwn(body.plan, "query"), false);
+  assert.equal(body.plan.reason, "No exact “Profit” column was found. Available columns: Region, Revenue, Orders, Month, Channel.");
+  assert.equal(modelCalls, 0);
+});
+
 test("local demo AI adapter uses only pinned loopback Ollama and reports its provider", async () => {
   let captured;
   const adapter = createLocalAI(async (url, options) => {
@@ -283,7 +307,7 @@ test("planner refuses an unknown-column injection after one bounded retry", asyn
     calls += 1;
     return { response: JSON.stringify({ kind: "query", sql: "SELECT SUM(c9) AS value, COUNT(*) AS row_count FROM uploaded_data", reason: "" }) };
   } } };
-  const response = await worker.fetch(request("/api/plan", { question: "Sum the secret column", columns: schema }), env);
+  const response = await worker.fetch(request("/api/plan", { question: "How many rows?", columns: schema }), env);
   const body = await response.json();
   assert.equal(response.status, 502);
   assert.equal(body.attempts, 2);
@@ -435,6 +459,12 @@ test("Worker serves hardened UI, browser modules, same-origin DuckDB assets, and
   assert.match(await sql.text(), /export function validateSql/);
   const history = await worker.fetch(new Request("https://datapulse.test/history.js"), env);
   assert.match(await history.text(), /export function getSessionId/);
+  const receipt = await worker.fetch(new Request("https://datapulse.test/receipt.js"), env);
+  assert.match(await receipt.text(), /createAnalysisReceipt/);
+  const receiptAnalysis = await worker.fetch(new Request("https://datapulse.test/analysis.mjs"), env);
+  assert.match(await receiptAnalysis.text(), /export function profileCsv/);
+  const receiptSql = await worker.fetch(new Request("https://datapulse.test/sql.mjs"), env);
+  assert.match(await receiptSql.text(), /export function validateSql/);
   const wasm = await worker.fetch(new Request("https://datapulse.test/duckdb.wasm"), env);
   assert.equal(wasm.headers.get("content-type"), "application/wasm");
   assert.equal(wasm.headers.get("x-content-type-options"), "nosniff");
@@ -475,7 +505,7 @@ test("planner prompt treats questions and column names as untrusted JSON data", 
 
 test("browser trace redacts questions, model text, SQL literals, and result values", async () => {
   const source = await readFile(new URL("../src/app.mjs", import.meta.url), "utf8");
-  const plannerTrace = source.split("\n").find(line => line.includes('addTrace("Server-side AI · POST /api/plan"'));
+  const plannerTrace = source.split("\n").find(line => line.includes('addTrace("Planner route · POST /api/plan"'));
   const explanationTrace = source.split("\n").find(line => line.includes("POST /api/explain"));
   const profileStart = source.indexOf('addTrace("File API · local CSV profile"');
   const profileEnd = source.indexOf('setStatus("uploadStatus"', profileStart);
@@ -494,4 +524,6 @@ test("browser trace redacts questions, model text, SQL literals, and result valu
   assert.doesNotMatch(source, /JSON\.stringify\(summary, null/);
   assert.doesNotMatch(source, /explanation \+ " · attempts/);
   assert.match(source, /canonicalSql: query\.sql/);
+  assert.match(source, /No AI call, SQL execution, or receipt creation occurred/);
+  assert.match(source, /modelCalls: 0, sqlExecuted: false, receiptCreated: false/);
 });

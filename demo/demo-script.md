@@ -1,45 +1,83 @@
-# DataPulse demo script (about 4:00)
+# DataPulse live demo walkthrough (3:27)
 
-**Recording disclosure:** this is a local demonstration. AI inference runs through Ollama `qwen3.5:9b` at `127.0.0.1:11434`; query execution runs in browser DuckDB-WASM; history uses local SQLite. No Cloudflare Worker is currently deployed.
+## Recording facts
 
-## 0:00–0:30 — Problem and promise
+The current video is a silent, page-only CDP screencast from isolated headless Chrome at 1920×1080. The H.264 MP4 is 207.566667 seconds at 30 fps with no audio. The live interaction ran 201.56 seconds and produced 379 captured page frames before constant-frame-rate encoding. The capture uses only the included synthetic CSV, the fixed loopback Ollama adapter with <code>qwen3.5:9b</code>, browser DuckDB-WASM, and a fresh SQLite file in a separate recording copy. Browser HTTP requests were restricted to the loopback app and Ollama; none to other hosts were attempted. No desktop, other app, narration, or soundtrack appears.
 
-**On screen:** DataPulse start page.
+The user clicks **Try a sample dataset**. This loads the included fixture; it is not presented as a file upload. The ending report is a temporary route in the recording copy that summarizes the actual receipt replay CLI output. It is not part of the shipped app or a hosted service.
 
-**Narration:** “A CSV can hold the answer to a business question, but getting that answer usually means writing a query or trusting a summary you cannot inspect. DataPulse makes the calculation visible. It profiles a CSV on your device, asks an AI planner for one bounded read-only query, and lets DuckDB calculate the result. You can see the SQL, the table or chart, the evidence, and each step the app took.”
+## Timed walkthrough
 
-## 0:30–1:00 — Load and profile the included sample
+### 0:00–0:12 — Opening
 
-**On screen:** click **Try a sample dataset**; show row/column counts, inferred types, missing cells, and preview.
+**On screen:** DataPulse start page, privacy boundary, and empty local history.
 
-**Narration:** “I’m loading DataPulse’s included synthetic sample with the sample button. No file picker or upload request is involved. The app parses the sample locally and shows twelve rows and five columns. It identifies Region and Channel as text, Revenue and Orders as numbers, and Month as a date. The profile shows missing values and the preview stays in this browser. The original cell values do not go to the planner.”
+**What it demonstrates:** local-only CSV handling and the visible run-trace area.
 
-## 1:00–1:35 — Ask a natural-language question
+### 0:12–0:31 — Load the synthetic sample
 
-**On screen:** enter “What is the average Revenue?” and run the query. Show planner call and one-attempt accepted result.
+**On screen:** click **Try a sample dataset**, then the 12-row, 5-column profile.
 
-**Narration:** “The question is, ‘What is the average Revenue?’ The server-side planner receives the question plus column names and types. In this recording it is the local Ollama adapter, pinned to loopback. The returned SQL is treated as untrusted text. The server checks it against the schema, compiles canonical SQL with bound parameters, and the browser independently checks it again. Only one safe SELECT can reach DuckDB.”
+**What it demonstrates:** the browser file tool reads and profiles the bundled fixture locally. No file picker or remote upload is used.
 
-## 1:35–2:15 — Inspect query and deterministic result
+### 0:31–0:47 — Inspect the schema
 
-**On screen:** expand Exact validated SQL, highlight the canonical query; show result and table.
+**On screen:** inferred types, missing-cell count, column names, first five preview rows.
 
-**Narration:** “The exact validated query is `SELECT AVG(c1) AS value, COUNT(*) AS row_count FROM uploaded_data`. DuckDB executes that prepared query against a temporary in-memory table. It returns an average of thirteen thousand one hundred ninety-one point six seven across twelve matching rows. The result is deterministic; the AI does not calculate or invent the number.”
+**What it demonstrates:** the application shows its data evidence before planning.
 
-## 2:15–2:50 — Explanation and trace
+### 0:47–1:21 — Refuse an unsupported measure
 
-**On screen:** highlight explanation, trace entries for model metadata, validation, DuckDB result shape, and history save.
+**On screen:** enter “What is the average Profit?” and run it; inspect the preflight trace.
 
-**Narration:** “The explanation model receives only the question, schema, and computed summary. A grounding check rejects unsupported numbers or vague claims. The trace shows the real tool calls and observations, while it redacts question text, raw model content, SQL literals, and row values. Here it also records that no CSV cells were sent to the model.”
+**What it demonstrates:** the exact available columns are listed. The trace reports <code>modelCalls: 0</code>, <code>sqlExecuted: false</code>, and <code>receiptCreated: false</code>. No AI request, SQL execution, or receipt creation occurs; DataPulse does not substitute Revenue for Profit.
 
-## 2:50–3:20 — Persistent history and privacy
+### 1:21–1:49 — Plan a supported Revenue question
 
-**On screen:** show the Recent runs card and saved aggregate record.
+**On screen:** choose the visible **What is the average Revenue?** suggestion and run it. The real local planner returns a plan; the browser revalidates it.
 
-**Narration:** “The completed analysis is saved to the local SQLite database. The session record has query kind, column IDs and types, status, row counts, and the aggregate summary. It does not contain the question, raw SQL, filter values, or uploaded rows. This local mode is labeled in the footer and in the history card.”
+**What it demonstrates:** loopback Ollama <code>qwen3.5:9b</code> returns a schema-valid plan on attempt one. Canonical SQL is <code>SELECT AVG(c1) AS value, COUNT(*) AS row_count FROM uploaded_data</code>. Trace text is redacted.
 
-## 3:20–4:00 — Safety, limits, and deployment status
+### 1:49–2:26 — Show the calculation and receipt
 
-**On screen:** return to the result and show local provider label.
+**On screen:** navigate through the deterministic result, exact SQL, evidence, tool trace, sanitized SQLite history, and receipt download control.
 
-**Narration:** “DataPulse rejects mutations, extra statements, unknown columns and tables, comments, joins, and arbitrary functions. Ambiguous requests can ask for clarification, and model errors receive one bounded retry. This MVP handles CSV files up to two megabytes, twenty-five thousand rows, and forty columns. There is no hosted app in this submission: the previous Worker used a standard account model with an uncertain billing state, so it was removed. The recording demonstrates the real local AI, DuckDB, and SQLite path.”
+**What it demonstrates:** DuckDB-WASM computes <code>13,191.67</code> across 12 rows. The explanation follows the result summary; it does not calculate the value. The local history retains bounded metadata only.
+
+### 2:26–2:35 — Export and replay
+
+**On screen:** click **Download reproducibility receipt**. The local recording runner replays the downloaded JSON against the same fixture with <code>npm run verify:receipt</code>.
+
+**What it demonstrates:** the output confirms the dataset fingerprint and deterministic replay; verification makes no model or network request.
+
+### 2:35–3:27 — Verify the receipt
+
+**On screen:** the recording-copy report shows the receipt fingerprint, 12-row/5-column dataset, DuckDB-WASM 1.11.0, and actual verifier output.
+
+**What it demonstrates:** offline replay completed with zero model requests, zero network requests, and zero files written. The report page is not a product route.
+
+## Reliable three-minute judge path
+
+- Load the sample and show the profile.
+- Ask for average Profit; point out the zero-call refusal.
+- Select average Revenue; point out the local Ollama model and canonical SQL.
+- Show the DuckDB result, saved sanitized history, and receipt download.
+- End with the receipt fingerprint and offline replay evidence.
+
+## 30-second pitch
+
+DataPulse lets people ask questions of CSVs without handing the calculation to a black box. It profiles the file locally, asks AI for one bounded read-only query, validates it twice, and runs it in browser DuckDB. The result comes with visible SQL, column evidence, and an exportable SHA-256 receipt that can be replayed offline. In the demo, an unsupported Profit field is rejected before AI, while a valid Revenue average is reproduced deterministically. Hosted deployment is inactive; the demonstrated AI path is real local Ollama.
+
+## Two likely judge questions
+
+**Is this actually AI, or is the result canned?**
+
+The recorded Revenue plan and explanation came from local Ollama <code>qwen3.5:9b</code>, one attempt each. DuckDB calculates the number. The Vercel/Neon adapter is not deployed and has received no AI request.
+
+**Does the receipt prove the source data is private or tamper-proof?**
+
+No. The SHA-256 fingerprint checks file identity during replay; it is not encryption and cannot prevent someone editing a receipt. An export can include bound filter values, so review those before sharing. The verifier makes no network or model request.
+
+## Limitations
+
+The app supports bounded CSV files and a deliberately small SELECT grammar. It does not support joins, CTEs, subqueries, arbitrary functions, or writes. The submitted app is local; hosted Vercel/Neon setup and live inference remain unverified. The final receipt-report page is a local recording aid, not an app feature.

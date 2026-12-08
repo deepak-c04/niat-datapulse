@@ -215,9 +215,18 @@ export function validateSql(sql, columns) {
     parts.push(`WHERE ${conditions.join(" AND ")}`);
   }
   if (groupBy) parts.push(`GROUP BY ${groupBy.id}`);
-  if (orderBy) parts.push(`ORDER BY ${orderBy.name} ${orderBy.direction}`);
+  const stableOrderBy = [];
+  if (kind === "group") {
+    stableOrderBy.push(orderBy || { name: "value", direction: "DESC" });
+    if (!stableOrderBy.some(item => item.name === "group_label")) stableOrderBy.push({ name: "group_label", direction: "ASC" });
+  } else if (kind === "rows") {
+    const selectedIds = hasAll ? [...byId.keys()] : selectedColumns.map(projection => projection.columnId);
+    if (orderBy) stableOrderBy.push(orderBy);
+    for (const id of selectedIds) if (!stableOrderBy.some(item => item.name === id)) stableOrderBy.push({ name: id, direction: "ASC" });
+  }
+  if (stableOrderBy.length) parts.push(`ORDER BY ${stableOrderBy.map(item => `${item.name} ${item.direction}`).join(", ")}`);
   if (limit !== null) parts.push(`LIMIT ${limit}`);
-  return { kind, sql: parts.join(" "), parameters, projections, filters, groupById: groupBy?.id || null, orderBy, limit, totalRowsSource: "profile" };
+  return { kind, sql: parts.join(" "), parameters, projections, filters, groupById: groupBy?.id || null, orderBy, stableOrderBy, limit, totalRowsSource: "profile" };
 }
 
 export function escapeCsvCell(value) {

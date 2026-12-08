@@ -11,6 +11,7 @@
     "test": "npm run build && node --test tests/*.test.mjs",
     "dev": "npm run build && npx wrangler@4.171.1 dev",
     "local-demo": "npm run build && node scripts/local-demo.mjs",
+    "verify:receipt": "node scripts/verify-receipt.mjs",
     "deploy": "npm run build && npx wrangler@4.171.1 deploy",
     "migrate:remote": "npx wrangler@4.171.1 d1 migrations apply datapulse-history --remote",
     "migrate:neon": "node scripts/migrate-neon.mjs"

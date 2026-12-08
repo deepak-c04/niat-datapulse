@@ -2,6 +2,7 @@ import { parseCsv, profileCsv } from "/analysis.js";
 import { validateSql, buildExplanation } from "/sql.js";
 import { runDuckDbQuery } from "/duckdb.bundle.js";
 import { getSessionId, createRunId } from "/history.js";
+import { createAnalysisReceipt, serializeAnalysisReceipt } from "/receipt.js";
 
 const $ = id => document.getElementById(id);
 const HOSTED_DEMO_MODE = document.body.dataset.aiMode === "hosted-demo";
@@ -10,6 +11,7 @@ try { storage = window.localStorage; } catch { /* Persistent session history may
 const browserSession = getSessionId(storage);
 const state = { dataset: null, profile: null, fileName: "", isSyntheticDemo: false, sessionId: browserSession.id };
 const trace = [];
+let currentReceipt = null;
 let historyStore = "persistent store";
 let aiProvider = "server-side AI";
 const demoCsv = "Region,Revenue,Orders,Month,Channel\nNorth,12600,84,2026-01,Retail\nSouth,9400,67,2026-01,Online\nWest,15100,93,2026-01,Retail\nEast,11200,71,2026-01,Online\nNorth,13900,91,2026-02,Online\nSouth,11800,76,2026-02,Retail\nWest,17200,103,2026-02,Online\nEast,10800,68,2026-02,Retail\nNorth,14500,96,2026-03,Retail\nSouth,13100,88,2026-03,Online\nWest,16300,99,2026-03,Retail\nEast,12400,82,2026-03,Online\n";
@@ -61,6 +63,17 @@ function addTrace(title, detail, observation, isError = false) {
     row.append(icon, body);
     list.append(row);
   });
+}
+
+function downloadReceipt() {
+  if (!currentReceipt) return;
+  const blob = new Blob([serializeAnalysisReceipt(currentReceipt)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `datapulse-receipt-${currentReceipt.dataset.fingerprint.slice(7, 19)}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 function renderHistory(records) {
@@ -388,6 +401,8 @@ $("clearHistory").addEventListener("click", async () => {
   addTrace(`${historyStore} · DELETE /api/history`, "The user confirmed clearing this browser session's saved analysis records. CSV rows were never stored.", JSON.stringify({ deleted: body.deleted, scope: "this session", store: historyStore }));
 });
 
+$("exportReceipt").addEventListener("click", downloadReceipt);
+
 $("questionForm").addEventListener("submit", async event => {
   event.preventDefault();
   const question = $("question").value.trim();
@@ -402,6 +417,9 @@ $("questionForm").addEventListener("submit", async event => {
   setStatus("questionStatus", "Asking the configured server-side model for one safe SQL query…", false);
   $("resultSection").classList.remove("show");
   trace.length = 0;
+  currentReceipt = null;
+  $("exportReceipt").disabled = true;
+  $("receiptStatus").textContent = "";
   const columns = state.dataset.columns.map(({ id, name, type }) => ({ id, name, type }));
   addTrace("File API · local data ready", "The uploaded file remains in this browser. The configured server-side model receives no cell values.", JSON.stringify({
     rowCount: state.profile.rowCount,
@@ -409,7 +427,7 @@ $("questionForm").addEventListener("submit", async event => {
     rowsSent: 0
   }, null, 2));
   const plannerInput = { question, columns };
-  addTrace("Server-side AI · POST /api/plan", "The actual request includes the question and schema names/types. Trace text is redacted; CSV rows sent: 0.", JSON.stringify({ question: "[redacted]", questionCharacters: question.length, columnIdsAndTypes: columns.map(({ id, type }) => ({ id, type })), rowsSent: 0 }, null, 2));
+  addTrace("Planner route · POST /api/plan", "Sends the question and schema names/types to the planner route. The server checks explicitly named measures first and may stop before AI; CSV rows sent: 0.", JSON.stringify({ question: "[redacted]", questionCharacters: question.length, columnIdsAndTypes: columns.map(({ id, type }) => ({ id, type })), rowsSent: 0 }, null, 2));
   let savedPlan = { kind: "error", reason: "The planner did not return a query." };
   let result = null;
   let browserValidated = false;
@@ -421,19 +439,22 @@ $("questionForm").addEventListener("submit", async event => {
       if (body.attemptErrors) addTrace("AI SQL planner · validation retries", "Rejected output was not executed. Model text and SQL details are redacted.", JSON.stringify({ attempts: body.attempts, outputs: body.attemptOutputs, rejected: body.attemptErrors }, null, 2), true);
       throw new Error(body.error || "The AI planner could not complete this request.");
     }
-    aiProvider = typeof body.provider === "string" ? body.provider : "Cloudflare Workers AI";
-    $("aiProviderName").textContent = aiProvider;
+    if (!body.preflight) {
+      aiProvider = typeof body.provider === "string" ? body.provider : "Cloudflare Workers AI";
+      $("aiProviderName").textContent = aiProvider;
+    }
     const plan = body.plan;
     savedPlan = plan;
-    if (body.attemptOutputs) addTrace(`${aiProvider} · output metadata`, "The planner output is validated server-side; its text, SQL literals, and explanation are redacted.", JSON.stringify({ model: body.model, attempts: body.attempts, outputs: body.attemptOutputs }, null, 2));
+    if (!body.preflight && body.attemptOutputs) addTrace(`${aiProvider} · output metadata`, "The planner output is validated server-side; its text, SQL literals, and explanation are redacted.", JSON.stringify({ model: body.model, attempts: body.attempts, outputs: body.attemptOutputs }, null, 2));
     if (body.attemptErrors && body.attemptErrors.length) addTrace("AI SQL planner · validation retry", "Rejected output was not executed; the Worker retried and returned a validated query.", JSON.stringify({ attempts: body.attempts, outputs: body.attemptOutputs, rejected: body.attemptErrors }, null, 2), true);
-    const planTrace = { kind: plan.kind, attempts: Number(body.attempts || 1), reasonPresent: Boolean(plan.reason) };
+    if (body.preflight) addTrace("Schema preflight · missing measure", "No AI call, SQL execution, or receipt creation occurred. Exact normalized column identity is required.", JSON.stringify({ preflight: body.preflight, modelCalls: 0, sqlExecuted: false, receiptCreated: false, availableColumns: body.availableColumns }, null, 2));
+    const planTrace = { kind: plan.kind, attempts: Number(body.attempts ?? 0), reasonPresent: Boolean(plan.reason) };
     if (plan.kind === "query") Object.assign(planTrace, { canonicalSql: plan.executableSql, ...traceParameterInfo({ parameters: plan.parameters }) });
-    addTrace("AI output · server-validated plan", "The Worker accepted " + (plan.kind === "query" ? "one schema-checked SELECT and compiled it to canonical parameterized SQL" : "a clarification/fallback") + "; raw model content is redacted.", JSON.stringify(planTrace, null, 2));
+    if (!body.preflight) addTrace("AI output · server-validated plan", "The Worker accepted " + (plan.kind === "query" ? "one schema-checked SELECT and compiled it to canonical parameterized SQL" : "a clarification/fallback") + "; raw model content is redacted.", JSON.stringify(planTrace, null, 2));
     if (plan.kind !== "query") {
       result = { kind: plan.kind, reason: plan.reason };
       renderResult(plan, result);
-      setStatus("questionStatus", plan.kind === "clarify" ? "Clarify the question, then ask again." : "Try a supported count, aggregate, grouping, or row preview.", false);
+      setStatus("questionStatus", body.preflight ? "No calculation was run. Choose one of the listed columns or revise the question." : plan.kind === "clarify" ? "Clarify the question, then ask again." : "Try a supported count, aggregate, grouping, or row preview.", false);
       await saveSession(plan, null, plan.kind);
       return;
     }
@@ -450,6 +471,10 @@ $("questionForm").addEventListener("submit", async event => {
     duckDbStarted = true;
     result = await runDuckDbQuery(state.dataset, query);
     renderResult(plan, result, query);
+    currentReceipt = await createAnalysisReceipt({ dataset: state.dataset, profile: state.profile, planSql: plan.sql, query, result });
+    $("exportReceipt").disabled = false;
+    $("receiptStatus").textContent = `Receipt ${currentReceipt.receiptFingerprint.slice(7, 19)} ready · filter values are included for replay.`;
+    addTrace("Observation · reproducibility receipt", "SHA-256 links the dataset fingerprint, sanitized profile, validated plan, selected columns, and deterministic result. It excludes source rows and the natural-language question.", JSON.stringify({ format: currentReceipt.format, datasetFingerprint: currentReceipt.dataset.fingerprint, receiptFingerprint: currentReceipt.receiptFingerprint, rowValuesRetained: false, questionRetained: false, filterParameterCount: currentReceipt.plan.parameters.length }));
     const summary = summaryForExplanation(result);
     addTrace("Observation · DuckDB result", "Deterministic result shape and engine output types; exact values and row labels remain in the table/chart and are not repeated in the trace.", JSON.stringify({ ...traceSummary(summary), duckDbOutputTypes: result.duckDbOutputTypes || [] }, null, 2));
     const explainPlan = { kind: "query", sql: plan.sql, reason: "" };
