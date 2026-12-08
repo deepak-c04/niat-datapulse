@@ -1,6 +1,5 @@
-# DataPulse
-
-DataPulse profiles a CSV in the browser, turns a natural-language question into one constrained read-only SQL query, executes it with DuckDB-WASM, and explains the deterministic result. The exact validated SQL, result table or chart, column evidence, and a redacted step-by-step trace stay visible.
+# DataPulse — CSV answers you can verify
+Spreadsheet answers can be hard to audit. DataPulse uses AI to plan a constrained read-only query, validates it against the CSV schema, and computes it locally in DuckDB-WASM—with visible evidence and a replayable receipt.
 
 ## Release status
 
