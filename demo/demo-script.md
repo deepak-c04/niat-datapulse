@@ -74,7 +74,7 @@ This script follows the current silent 3:27 recording. Read it at a comfortable 
 
 ### 0:47–1:21 — Refuse Profit
 
-“First I’ll ask for average Profit. Profit is not a column in this file. DataPulse checks the schema before calling AI, then explains that the available measure is Revenue. The trace confirms zero model calls, no SQL execution, and no receipt. It does not silently replace Profit with another column.”
+“First I’ll ask for average Profit. Profit is not a column in this file. DataPulse checks the schema before calling AI and lists the exact available columns. The trace confirms zero model calls, no SQL execution, and no receipt. It does not silently replace Profit with another column.”
 
 ### 1:21–1:49 — Plan Revenue
 
