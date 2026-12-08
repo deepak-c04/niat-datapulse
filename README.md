@@ -13,7 +13,7 @@ The current local run used the included synthetic sample. No user CSV cells were
 
 ## Demo video
 
-The four-minute screen recording with narration and its timed script are in [`demo/`](demo/). The demo loads the included sample with **Try a sample dataset**; it identifies the local Ollama and SQLite providers and explains why there is no hosted deployment.
+The page-only Chrome recording with matched narration is exactly 4:00 (1920×1200, H.264/AAC); its timed script is in [`demo/`](demo/). The demo loads the included sample with **Try a sample dataset**; it identifies the local Ollama and SQLite providers and explains why there is no hosted deployment.
 
 ## Run locally
 

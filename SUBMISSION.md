@@ -27,7 +27,7 @@ The planner and explanation each retry at most once. The planner rejects unsafe 
 
 ## Demo
 
-- **Video:** [`demo/datapulse-demo.mp4`](demo/datapulse-demo.mp4) (4:00 screen recording with narration; 240.02 seconds)
+- **Video:** [`demo/datapulse-demo.mp4`](demo/datapulse-demo.mp4) (4:00 page-only Chrome recording with matched narration; 240.000 seconds)
 - **Timed narration and action script:** [`demo/demo-script.md`](demo/demo-script.md)
 - **Provider and deployment disclosure:** the recording uses local Ollama, browser DuckDB-WASM, and file-backed SQLite. No hosted app is deployed. The previous Cloudflare Worker was removed after its `standard` usage model raised a potential-cost concern and billing status remained ambiguous.
 
@@ -53,6 +53,10 @@ This is evidence for the loopback Ollama + local DuckDB-WASM + local SQLite path
 ### Automated checks
 
 `npm test` passed **27/27** tests. This includes SQL mutation, extra-statement, comment, unknown-table/column, and unsafe-function rejection; bound-literal injection tests; Arrow typed-array conversion; planner retry and redaction; explanation behavior; D1-style history persistence across requests and SQLite reopen; build and packaged WASM checks. `node --check` passed for the local demo, app, and Worker source; `git diff --check` passed.
+
+The final demo MP4 is 1920×1200 H.264 at 30 fps with AAC audio. `ffprobe` reports an exact 240.000-second duration; a full `ffmpeg -v warning` decode exited 0 with no warnings. Inspected frames at 0:00, 2:00, and 3:59.5 show the DataPulse start page and the completed query with saved SQLite history, without desktop overlays.
+
+Responsive browser verification in headless Chrome at 1440×960 and 390×844 found no horizontal overflow and no page or console errors.
 
 ### Earlier Cloudflare evidence and current limitation
 
