@@ -1,0 +1,13 @@
+Region,Revenue,Orders,Month,Channel
+North,12600,84,2026-01,Retail
+South,9400,67,2026-01,Online
+West,15100,93,2026-01,Retail
+East,11200,71,2026-01,Online
+North,13900,91,2026-02,Online
+South,11800,76,2026-02,Retail
+West,17200,103,2026-02,Online
+East,10800,68,2026-02,Retail
+North,14500,96,2026-03,Retail
+South,13100,88,2026-03,Online
+West,16300,99,2026-03,Retail
+East,12400,82,2026-03,Online

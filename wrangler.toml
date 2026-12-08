@@ -1,0 +1,18 @@
+name = "datapulse"
+main = "./dist/worker.mjs"
+compatibility_date = "2026-12-08"
+workers_dev = true
+
+[ai]
+binding = "AI"
+
+[assets]
+directory = "./dist/assets"
+binding = "ASSETS"
+run_worker_first = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "datapulse-history"
+database_id = "replace-with-your-own-d1-database-id"
+migrations_dir = "migrations"
